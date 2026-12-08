@@ -138,9 +138,9 @@
     const cls = prec(nd.op), stack = [];
     let x = nd;
     while (x.op && prec(x.op) === cls) { stack.push(x); x = x.l; }
-    const operands = [x], ops = [];
-    for (let i = stack.length - 1; i >= 0; i--) { ops.push(stack[i].op); operands.push(stack[i].r); }
-    return { operands, ops };
+    const operands = [x], ops = [], parents = [[stack[stack.length - 1], 'l']];
+    for (let i = stack.length - 1; i >= 0; i--) { ops.push(stack[i].op); operands.push(stack[i].r); parents.push([stack[i], 'r']); }
+    return { operands, ops, parents };
   }
   function readyUnits(tree) {
     const out = [];
@@ -159,9 +159,11 @@
     const ex = vs.map(v => v.n * (L / v.d));
     let n0 = ex[0]; u.ops.forEach((o, i) => { n0 += (o === '+' ? 1 : -1) * ex[i + 1]; });
     const join = arr => arr.map((x, i) => (i ? ` ${u.ops[i - 1]} ` : '') + x).join('');
+    const cellsOf = arr => arr.flatMap((x, i) => i ? [u.ops[i - 1], x] : [x]);
     const fracDens = [...new Set(ds.filter(d => d > 1))];
     return {
       needs: !same, tex: same ? join(vs.map(v => T(v))) : join(ex.map(e => F(e, L))),
+      cells: same ? cellsOf(vs.map(v => T(v))) : cellsOf(ex.map(e => F(e, L))),
       value: new Fr(n0, L), raw: { n: n0, d: L }, cancels: 0,
       note: !same && fracDens.length > 1 ? `gemeinsamer Nenner: kgV(${fracDens.join(', ')}) = ${L}` : null,
       nums: [...ex, L, n0],
@@ -182,23 +184,39 @@
     }
     const num = (o, now) => o === now ? String(o) : `\\cancel{${o}}^{${now}}`;
     const den = (o, now) => o === now ? String(o) : `\\cancel{${o}}_{${now}}`;
-    let tex;
+    let tex, cells;
     // Ist ein Faktor gerade erst ausgerechnet worden, bleibt er sichtbar stehen (kein gemeinsamer Bruchstrich)
-    if (cancels || hasDiv || fresh) tex = fs.map((f, i) => f.d === 1 ? num(f.n, N[i]) : F(num(f.n, N[i]), den(f.d, D[i]))).join(' \\cdot ');
+    if (cancels || hasDiv || fresh) {
+      const fac = fs.map((f, i) => f.d === 1 ? num(f.n, N[i]) : F(num(f.n, N[i]), den(f.d, D[i])));
+      tex = fac.join(' \\cdot '); cells = fac.flatMap((x, i) => i ? ['\\cdot', x] : [x]);
+    }
     else {
       const dd = fs.filter(f => f.d !== 1).map(f => f.d);
       tex = F(fs.map(f => f.n).join(' \\cdot '), dd.join(' \\cdot '));
+      cells = [tex];
     }
     const pn = N.reduce((a, b) => a * b, 1), pd = D.reduce((a, b) => a * b, 1);
     return {
-      needs: true, tex, value: new Fr(pn, pd).red(), raw: null, cancels,
+      needs: true, tex, cells, value: new Fr(pn, pd).red(), raw: null, cancels,
       note: hasDiv ? 'Dividieren heißt: mit dem Kehrwert multiplizieren' : null,
       nums: [...fs.map(f => f.n), ...fs.map(f => f.d), pn, pd],
     };
   }
   function solve(tree0) {
     const tree = clone(tree0);
-    const lines = [{ plain: texTree(tree), show: texTree(tree) }];
+    // Spalten = Glieder und Rechenzeichen der obersten Ebene, damit alles schön untereinander steht
+    function row(ctx) {
+      const E = ctx.units;
+      if (!tree.op) return [ctx.raw && tree.raw ? cancelFrac(tree.raw.n, tree.raw.d) : T(tree.v)];
+      if (E && E.has(tree)) return E.get(tree).cells;
+      const c = chainOf(tree);
+      return c.operands.flatMap((o, i) => {
+        const cell = render(o, c.parents[i][0], c.parents[i][1], ctx);
+        return i ? [OPT[c.ops[i - 1]], cell] : [cell];
+      });
+    }
+    const first = row({});
+    const lines = [{ plain: first.join('|'), cells: first }];
     const notes = []; let cancels = 0; const nums = [];
     for (let guard = 0; tree.op; guard++) {
       if (guard > 40) throw new Error('Lösungsweg-Schleife');
@@ -212,10 +230,10 @@
         if (rawFresh || freshDivisor || (strich && pr.needs && fresh)) continue;
         E.set(u.nd, Object.assign(u, pr));
       }
-      const plain = render(tree, null, null, { units: E, raw: true, brace: false });
-      const show = render(tree, null, null, { units: E, raw: true, brace: true });
+      const plain = row({ units: E, raw: true, brace: false }).join('|');
+      const cells = row({ units: E, raw: true, brace: true });
       const last = lines[lines.length - 1];
-      if (plain === last.plain) last.show = show; else lines.push({ plain, show });
+      if (plain === last.plain) last.cells = cells; else lines.push({ plain, cells });
       walkLeaves(tree, l => { delete l.fresh; delete l.raw; });
       for (const [nd, u] of E) {
         if (u.note && !notes.includes(u.note)) notes.push(u.note);
@@ -227,8 +245,10 @@
       }
     }
     const fin = tree.raw ? `${cancelFrac(tree.raw.n, tree.raw.d)} = ${T(tree.v)}` : T(tree.v);
-    lines.push({ plain: fin, show: fin });
-    const tex = '\\begin{aligned}' + lines.map((l, i) => (i ? '={}&' : '&') + l.show).join(' \\\\[8pt] ') + '\\end{aligned}';
+    lines.push({ plain: fin, cells: [fin] });
+    const ncol = Math.max(...lines.map(l => l.cells.length));
+    const tex = `\\begin{array}{r${'c'.repeat(ncol)}}` +
+      lines.map((l, i) => (i ? '=' : '') + l.cells.map(c => ` & \\displaystyle ${c}`).join('')).join(' \\\\[10pt] ') + '\\end{array}';
     walkLeaves(tree0, l => nums.push(l.v.n, l.v.d));
     return { value: tree.v, tex, lines: lines.map(l => l.plain), notes, cancels, maxNum: Math.max(...nums) };
   }

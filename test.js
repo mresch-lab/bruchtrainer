@@ -69,7 +69,7 @@ for (const topic of B.TOPICS) {
         }
         // letzte Zeile des Lösungswegs endet mit dem Ergebnis
         const last = task.steps.filter(s => s.tex).pop().tex;
-        if (!last.endsWith(B.T(task.answer.v) + '\\end{aligned}')) fail(task, 'Lösungsweg endet nicht mit Ergebnis: ' + last.slice(-80));
+        if (!last.endsWith(B.T(task.answer.v) + '\\end{array}')) fail(task, 'Lösungsweg endet nicht mit Ergebnis: ' + last.slice(-80));
         if (/\d\\frac/.test(m[1])) fail(task, 'gemischte Zahl in Rechenaufgabe');
         if (task.answer.form !== 'improper') fail(task, 'Ergebnisform nicht unecht');
         if (task.topic === 'div' && (m[1].match(/\\cdot|:/g) || []).length > 1) fail(task, 'Division mit mehr als 2 Zahlen');
