@@ -35,6 +35,9 @@
   .seg button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 8px 16px; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .subs { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .subs label { display: inline-flex; align-items: center; gap: 7px; font-size: .95rem; cursor: pointer; }
+  .subs input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-top: 22px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
   .meta { display: flex; justify-content: space-between; gap: 10px; font-size: .85rem; color: var(--muted); }
   .prompt { font-size: 1.15rem; margin: 14px 0 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
@@ -101,6 +104,10 @@
   <div id="levels" class="seg">
     <button data-l="1">Einstieg</button><button data-l="2">Standard</button><button data-l="3">Profi</button>
   </div>
+  <div id="subsWrap" hidden>
+    <div class="label">Aufgabenarten</div>
+    <div id="subs" class="subs"></div>
+  </div>
 
   <section class="card" aria-live="off">
     <div class="meta"><span id="topicName"></span><span id="levelName"></span></div>
@@ -121,8 +128,9 @@
     <summary>So gibst du deine Antwort ein</summary>
     <ul>
       <li><b>Bruch:</b> oben den Zähler, unten den Nenner eintippen.</li>
-      <li><b>Gemischte Zahl</b> wie $2\frac{1}{3}$: die 2 ins linke Kästchen („Ganze“), 1 und 3 in den Bruch.</li>
-      <li><b>Ganze Zahl</b> als Ergebnis: nur das Kästchen „Ganze“ ausfüllen.</li>
+      <li>Ergebnisse immer als <b>vollständig gekürzten Bruch</b> angeben – auch unechte Brüche wie $\frac{7}{4}$ sind richtig so.</li>
+      <li><b>Ganze Zahl</b> als Ergebnis: nur oben in den Zähler eintragen (oder z. B. $\frac{3}{1}$).</li>
+      <li><b>Gemischte Zahlen</b> wie $2\frac{1}{3}$ gibt es nur beim Thema „Gemischte Zahlen“: die 2 ins linke Kästchen („Ganze“), 1 und 3 in den Bruch.</li>
       <li><b>Dezimalzahl:</b> mit Komma, z. B. 0,25.</li>
       <li><b>Enter</b> prüft die Antwort, ein zweites Enter holt die nächste Aufgabe.</li>
       <li>Wenn du nicht weiterkommst: „Lösungsweg zeigen“ – und danach eine neue Aufgabe derselben Art probieren!</li>
@@ -145,6 +153,7 @@
   function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* egal */ } }
   const store = load();
   store.counts = store.counts || {};
+  store.subs = store.subs || {};
 
   // ---------- Zustand
   const params = new URLSearchParams(location.search);
@@ -177,7 +186,7 @@
       b.className = 'chip'; b.setAttribute('aria-pressed', t.id === topic);
       const c = store.counts[t.id];
       b.innerHTML = esc(t.name) + (c ? `<span class="cnt">✓ ${c}</span>` : '');
-      b.onclick = () => { topic = t.id; store.topic = topic; save(); renderTopics(); newTask(); };
+      b.onclick = () => { topic = t.id; store.topic = topic; save(); renderTopics(); renderSubs(); newTask(); };
       if (t.id === topic) setTimeout(() => b.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
       $('topics').appendChild(b);
     }
@@ -189,15 +198,37 @@
     });
   }
 
+  // ---------- Aufgabenarten (Häkchen); beim Mix bleibt alles drin
+  function enabledSubs() {
+    const t = Bruch.TOPICS.find(x => x.id === topic);
+    if (!t || !t.subs.length) return [];
+    const saved = store.subs[topic];
+    const ok = (saved || []).filter(id => t.subs.some(s => s.id === id));
+    return ok.length ? ok : t.subs.map(s => s.id);
+  }
+  function renderSubs() {
+    const t = Bruch.TOPICS.find(x => x.id === topic);
+    const wrap = $('subsWrap'), box = $('subs');
+    if (!t || !t.subs.length) { wrap.hidden = true; box.innerHTML = ''; return; }
+    wrap.hidden = false;
+    const on = enabledSubs();
+    box.innerHTML = t.subs.map(s => `<label><input type="checkbox" value="${s.id}"${on.includes(s.id) ? ' checked' : ''}>${esc(s.name)}</label>`).join('');
+    box.querySelectorAll('input').forEach(cb => cb.onchange = () => {
+      const now = [...box.querySelectorAll('input:checked')].map(x => x.value);
+      if (!now.length) { cb.checked = true; return; } // mindestens eine Art bleibt an
+      store.subs[topic] = now; save(); newTask();
+    });
+  }
+
   // ---------- Neue Aufgabe
   function newTask() {
     for (let i = 0; i < 20; i++) {
-      task = Bruch.generate(topic, level);
+      task = Bruch.generate(topic, level, { subs: enabledSubs() });
       if (!recent.includes(task.prompt)) break;
     }
     recent.push(task.prompt); if (recent.length > 8) recent.shift();
     tries = 0; solved = false; revealed = false; order = [];
-    $('topicName').textContent = task.topicName;
+    $('topicName').textContent = task.topicName + (task.subName && topic !== 'mix' ? ' · ' + task.subName : '');
     $('levelName').textContent = LEVELS[level];
     $('prompt').innerHTML = rich(task.prompt, true);
     $('hint').textContent = task.hint || '';
@@ -216,9 +247,9 @@
   function renderAnswer() {
     const a = task.answer, box = $('answer');
     if (a.kind === 'frac' || a.kind === 'fracExact') {
-      const showWhole = a.kind === 'frac' && !(a.form === 'improper' && !a.v.isInt());
+      const showWhole = a.kind === 'frac' && a.form === 'mixed';
       box.innerHTML = `<span class="eq">=</span><span class="frac">` +
-        (showWhole ? `<span class="whole-wrap">${numInput('w', 'Ganze')}<small>Ganze${a.form === 'mixed' ? '' : ' (falls nötig)'}</small></span>` : '') +
+        (showWhole ? `<span class="whole-wrap">${numInput('w', 'Ganze')}<small>Ganze</small></span>` : '') +
         `<span class="stack">${numInput('n', 'Zähler')}<span class="bar"></span>${numInput('d', 'Nenner')}</span></span>`;
     } else if (a.kind === 'int') {
       box.innerHTML = `<span class="eq">=</span>${numInput('v', 'Ergebnis', 'wide')}${a.unit ? `<span class="unit">${esc(a.unit)}</span>` : ''}`;
@@ -324,7 +355,7 @@
   document.querySelectorAll('details.help li').forEach(li => { li.innerHTML = rich(li.innerHTML); });
 
   window.bruchtrainer = { get task() { return task; } }; // für Tests
-  renderTopics(); renderLevels(); newTask();
+  renderTopics(); renderLevels(); renderSubs(); newTask();
 })();
 </script>
 </body>

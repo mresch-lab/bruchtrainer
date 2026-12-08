@@ -9,13 +9,13 @@ const op = (x, o, y) => o === '+' ? R(x[0] * y[1] + y[0] * x[1], x[1] * y[1]) : 
 
 // TeX-Ausdruck aus der Angabe parsen (Klammer vor Punkt vor Strich)
 function evalTex(s) {
-  const re = /(\d+)\\frac\{(\d+)\}\{(\d+)\}|\\frac\{(\d+)\}\{(\d+)\}|(\d+)|\\cdot|:|\+|-|\\left[\(\[]|\\right[\)\]]/g;
+  const re = /(\d+)\\frac\{(\d+)\}\{(\d+)\}|\\frac\{(\d+)\}\{(\d+)\}|(\d+)|\\cdot|:|\+|-|\\(?:biggl|Biggl)\(|\\(?:biggr|Biggr)\)/g;
   const t = []; let m;
   while ((m = re.exec(s))) {
     if (m[1]) t.push(R(BigInt(m[1]) * BigInt(m[3]) + BigInt(m[2]), BigInt(m[3])));
     else if (m[4]) t.push(R(BigInt(m[4]), BigInt(m[5])));
     else if (m[6]) t.push(R(BigInt(m[6])));
-    else t.push(m[0].startsWith('\\left') ? '(' : m[0].startsWith('\\right') ? ')' : { '\\cdot': '*', ':': ':', '+': '+', '-': '-' }[m[0]]);
+    else t.push(/l\($/.test(m[0]) ? '(' : /r\)$/.test(m[0]) ? ')' : { '\\cdot': '*', ':': ':', '+': '+', '-': '-' }[m[0]]);
   }
   let i = 0;
   const atom = () => { const x = t[i++]; if (x === '(') { const v = sum(); i++; return v; } return x; };
@@ -41,11 +41,11 @@ function correctInput(task) {
 
 let n = 0, errors = 0;
 const fail = (task, msg) => { errors++; if (errors < 20) console.log('FEHLER', task.topic, task.level, msg, '\n  ', task.prompt); };
-const stats = {};
+const stats = {}, big = {};
 for (const topic of B.TOPICS) {
   for (const L of [1, 2, 3]) {
     for (let s = 0; s < 3000; s++) {
-      const task = B.generate(topic.id, L, s * 7919 + L);
+      const task = B.generate(topic.id, L, { seed: s * 7919 + L });
       n++;
       const all = JSON.stringify(task);
       if (/NaN|undefined|Infinity/.test(all)) fail(task, 'NaN/undefined');
@@ -69,8 +69,14 @@ for (const topic of B.TOPICS) {
         }
         // letzte Zeile des Lösungswegs endet mit dem Ergebnis
         const last = task.steps.filter(s => s.tex).pop().tex;
-        const v = task.answer.v, endings = [B.T(v), B.T(v, true)];
-        if (!endings.some(e => last.endsWith(e))) fail(task, 'Lösungsweg endet nicht mit Ergebnis: ' + last);
+        if (!last.endsWith(B.T(task.answer.v) + '\\end{aligned}')) fail(task, 'Lösungsweg endet nicht mit Ergebnis: ' + last.slice(-80));
+        if (/\d\\frac/.test(m[1])) fail(task, 'gemischte Zahl in Rechenaufgabe');
+        if (task.answer.form !== 'improper') fail(task, 'Ergebnisform nicht unecht');
+        if (task.topic === 'div' && (m[1].match(/\\cdot|:/g) || []).length > 1) fail(task, 'Division mit mehr als 2 Zahlen');
+        const S = task.S;
+        const key2 = task.topic + L;
+        big[key2] = big[key2] || { n: 0, over99: 0, cancel: 0, max: 0, lines: 0 };
+        big[key2].n++; if (S.maxNum > 99) big[key2].over99++; if (S.cancels) big[key2].cancel++; big[key2].max = Math.max(big[key2].max, S.maxNum); big[key2].lines += S.lines.length;
       }
       const k = /^Kürze vollständig: \$\\frac\{(\d+)\}\{(\d+)\}\$$/.exec(task.prompt);
       if (k) { const [p, q] = R(BigInt(k[1]), BigInt(k[2])); if (BigInt(task.answer.v.n) !== p || BigInt(task.answer.v.d) !== q) fail(task, 'Kürzen falsch'); }
@@ -82,5 +88,7 @@ for (const topic of B.TOPICS) {
   }
 }
 console.log(`${n} Aufgaben geprüft, ${errors} Fehler`);
+console.log('Rechenaufgaben – Anteil mit Kreuzkürzen / Zahlen > 99 / größte Zahl / Ø Zeilen:');
+for (const [k, b] of Object.entries(big)) console.log(`  ${k.padEnd(12)} ${(100 * b.cancel / b.n).toFixed(0).padStart(3)} %   ${(100 * b.over99 / b.n).toFixed(1).padStart(5)} %   ${String(b.max).padStart(4)}   ${(b.lines / b.n).toFixed(1)}`);
 console.log('verschiedene Angaben je Thema/Stufe (von 3000):', Object.entries(stats).map(([k, v]) => k + ':' + v.size).join('  '));
 process.exit(errors ? 1 : 0);
