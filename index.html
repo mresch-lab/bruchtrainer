@@ -60,6 +60,7 @@
   input.num { font: inherit; font-size: 1.25rem; text-align: center; width: 4.2em; padding: 6px 4px; border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
   input.num:focus { outline: none; border-color: var(--accent); }
   input.num.done { border-style: dashed; color: var(--muted); }
+  .tipbtn { padding: 0 4px; font-size: inherit; color: inherit; }
   .reduce-step { display: inline-flex; align-items: center; gap: 12px; }
   input.wide { width: 8em; }
   .frac { display: inline-flex; align-items: center; gap: 8px; }
@@ -200,7 +201,7 @@
   if (!TOPICS.some(t => t.id === topic)) topic = 'mix';
   let level = +(params.get('stufe') || store.level || 1);
   if (![1, 2, 3].includes(level)) level = 1;
-  let task = null, tries = 0, solved = false, revealed = false, order = [], groups = 1;
+  let task = null, tries = 0, solved = false, revealed = false, order = [], groups = 1, reduceTip = null;
   const recent = [];
   const session = { done: 0, first: 0, streak: 0 };
 
@@ -288,7 +289,7 @@
       if (!recent.includes(task.prompt)) break;
     }
     recent.push(task.prompt); if (recent.length > 8) recent.shift();
-    tries = 0; solved = false; revealed = false; order = []; groups = 1;
+    tries = 0; solved = false; revealed = false; order = []; groups = 1; reduceTip = null;
     $('topicName').textContent = task.topicName + (task.subName && topic !== 'mix' ? ' · ' + task.subName : '');
     $('levelName').textContent = LEVELS[level];
     $('prompt').innerHTML = rich(task.prompt, true);
@@ -401,7 +402,9 @@
     fb.className = 'feedback ' + r.status;
     if (r.code === 'notReduced' && task.answer.form !== 'mixed') {
       fb.className = 'feedback almost';
-      fb.innerHTML = `<strong>Fast fertig!</strong>${rich(r.msg)}`;
+      reduceTip = r.tip;
+      fb.innerHTML = `<strong>Fast fertig!</strong>${rich(r.msg)} <button class="btn link tipbtn" type="button">Tipp</button>`;
+      fb.querySelector('.tipbtn').onclick = e => { e.target.outerHTML = `<br>Tipp: ${esc(reduceTip)}`; };
       if (groups < 5) addReduceStep();
       if (narrow.matches) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       return;
@@ -425,7 +428,10 @@
     } else {
       session.streak = 0;
       const head = r.status === 'almost' ? 'Fast!' : 'Noch nicht.';
-      fb.innerHTML = `<strong>${head}</strong>${rich(r.msg)}` + (tries >= 2 && r.status === 'wrong' ? '<br>Tipp: Schau dir den Lösungsweg an.' : '');
+      // Beim Weiterkürzen falsch: jetzt den Kürz-Tipp von selbst zeigen
+      const kTip = groups > 1 && reduceTip ? `<br>Tipp: ${esc(reduceTip)}` : '';
+      fb.innerHTML = `<strong>${head}</strong>${rich(groups > 1 && r.status === 'wrong' ? 'Beim Kürzen ist etwas schiefgegangen – Zähler und Nenner müssen durch <b>dieselbe</b> Zahl dividiert werden.' : r.msg)}` + kTip +
+        (!kTip && tries >= 2 && r.status === 'wrong' ? '<br>Tipp: Schau dir den Lösungsweg an.' : '');
       if (task.answer.kind === 'order') resetOrder();
     }
     renderStats();

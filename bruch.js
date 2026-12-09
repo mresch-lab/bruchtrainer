@@ -694,7 +694,12 @@
       if (p.hasW && p.hasFrac && p.n === 0) return res('almost', 'Der Wert stimmt – lass Zähler und Nenner leer, wenn das Ergebnis eine ganze Zahl ist.');
       if (a.form === 'improper' && p.hasW && p.hasFrac) return res('almost', 'Der Wert stimmt – gib das Ergebnis aber als Bruch <b>ohne Ganze</b> an.');
       if (a.form === 'mixed' && !a.v.isInt() && a.v.n > a.v.d && !p.hasW) return res('almost', 'Der Wert stimmt – schreibe das Ergebnis aber als <b>gemischte Zahl</b> (Ganze ins linke Kästchen).');
-      if (a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) return res('almost', `Richtig gerechnet! Jetzt noch kürzen – ${p.n} und ${p.d} sind beide durch ${gcd(p.n, p.d)} teilbar.`, 'notReduced');
+      if (a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) {
+        // Tipp nur auf Nachfrage: kleinster gemeinsamer Primfaktor, nicht gleich der ggT
+        let q = 2; while (p.n % q || p.d % q) q++;
+        return Object.assign(res('almost', 'Richtig gerechnet! Jetzt noch vollständig kürzen.', 'notReduced'),
+          { tip: `${p.n} und ${p.d} sind beide durch ${q} teilbar.` });
+      }
       if (!a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) return res('correct', `Gekürzt wäre das $${T(a.v)}$.`);
       return res('correct');
     }
