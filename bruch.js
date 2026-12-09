@@ -351,7 +351,7 @@
   }
 
   function genDezimal(L, sub) {
-    const dens = L === 1 ? [2, 4, 5, 10] : L === 2 ? [2, 4, 5, 8, 10, 20, 25, 100] : [8, 16, 20, 25, 40, 50, 100, 125, 200, 1000];
+    const dens = L === 1 ? [2, 4, 5, 10] : L === 2 ? [2, 4, 5, 8, 10, 20, 25, 100] : [8, 20, 25, 40, 50, 100, 125, 200, 1000];
     const d0 = pick(dens);
     let v = new Fr(coprimeTo(d0), d0);
     if (L === 3 && chance(0.35)) v = new Fr(v.n + d0 * ri(1, 3), d0);
