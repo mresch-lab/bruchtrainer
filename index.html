@@ -2,7 +2,15 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4e79">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bruchtrainer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Bruchtrainer</title>
 <meta name="description" content="Unendlich viele Übungsaufgaben zur Bruchrechnung – mit sofortiger Kontrolle und Lösungsweg.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
@@ -23,7 +31,11 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+  button, input, label, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  /* Einstellungen: am Handy zusammenklappbar, am größeren Bildschirm immer offen */
+  #settings > summary { display: none; }
+  #settings > summary::-webkit-details-marker { display: none; }
   header h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
   header p { margin: 4px 0 0; color: var(--muted); }
   .label { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 8px; }
@@ -82,8 +94,27 @@
   details.help { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
   details.help summary { cursor: pointer; font-weight: 600; }
   details.help ul { margin: 8px 0 4px; padding-left: 20px; }
+  @media (min-width: 900px) {
+    .wrap { max-width: 860px; }
+    body { font-size: 17px; }
+  }
   footer { margin-top: 26px; font-size: .8rem; color: var(--muted); text-align: center; }
   @media (max-width: 600px) {
+    header p { display: none; }
+    header h1 { font-size: 1.35rem; }
+    #settings { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0 14px; }
+    #settings[open] { padding-bottom: 14px; }
+    #settings > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; cursor: pointer; padding: 12px 0; font-weight: 600; }
+    #settings > summary .sum { font-weight: 400; color: var(--muted); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #settings > summary .chev { transition: transform .15s; color: var(--muted); }
+    #settings[open] > summary .chev { transform: rotate(180deg); }
+    #settings .label:first-of-type { margin-top: 0; }
+    .chips { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+    .card { margin-top: 14px; }
+    .prompt { font-size: 1.05rem; }
+    input.num { font-size: 1.4rem; width: 4.4em; padding: 9px 4px; }
+    .cmpbtns button { min-width: 72px; padding: 12px 16px; }
+    .actions { margin-top: 14px; }
     .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px 6px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
     .chip { flex: 0 0 auto; }
@@ -100,6 +131,8 @@
     <p>Unendlich viele Aufgaben zur Bruchrechnung – mit Kontrolle und Lösungsweg.</p>
   </header>
 
+  <details id="settings" open>
+  <summary><span style="display:flex;flex-direction:column;min-width:0">Thema &amp; Schwierigkeit <span class="sum" id="setSum"></span></span><span class="chev" aria-hidden="true">▾</span></summary>
   <div class="label">Thema</div>
   <div id="topics" class="chips"></div>
   <div class="label">Schwierigkeit</div>
@@ -110,6 +143,7 @@
     <div class="label">Aufgabenarten</div>
     <div id="subs" class="subs"></div>
   </div>
+  </details>
 
   <section class="card" aria-live="off">
     <div class="meta"><span id="topicName"></span><span id="levelName"></span></div>
@@ -134,7 +168,8 @@
       <li><b>Ganze Zahl</b> als Ergebnis: nur oben in den Zähler eintragen (oder z. B. $\frac{3}{1}$).</li>
       <li><b>Gemischte Zahlen</b> wie $2\frac{1}{3}$ gibt es nur beim Thema „Gemischte Zahlen“: die 2 ins linke Kästchen („Ganze“), 1 und 3 in den Bruch.</li>
       <li><b>Dezimalzahl:</b> mit Komma, z. B. 0,25.</li>
-      <li><b>Enter</b> prüft die Antwort, ein zweites Enter holt die nächste Aufgabe.</li>
+      <li><b>Enter</b> (am Handy „Weiter“) springt vom Zähler in den Nenner, dann wird geprüft. Ein weiteres Enter holt die nächste Aufgabe.</li>
+      <li>Tipp fürs Handy oder Tablet: Über „Zum Home-Bildschirm hinzufügen“ im Browser-Menü bekommst du den Bruchtrainer wie eine App.</li>
       <li>Wenn du nicht weiterkommst: „Lösungsweg zeigen“ – und danach eine neue Aufgabe derselben Art probieren!</li>
     </ul>
   </details>
@@ -180,6 +215,21 @@
     return parts.map((part, i) => i % 2 ? tex(part, display && i === parts.length - 2 && !parts[i + 1].trim().replace(/[.?!]/g, '')) : part).join('');
   }
 
+  // ---------- Einstellungen: am Handy einklappbar
+  const narrow = matchMedia('(max-width: 600px)');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  function syncSettings() {
+    const d = $('settings');
+    if (!narrow.matches) d.open = true;
+    else if (store.topic) d.open = false; // wer schon einmal da war, sieht gleich die Aufgabe
+  }
+  function renderSummary() {
+    const t = TOPICS.find(x => x.id === topic);
+    $('setSum').textContent = (t ? t.name : '') + ' · ' + LEVELS[level];
+  }
+  $('settings').addEventListener('toggle', () => { if (!narrow.matches && !$('settings').open) $('settings').open = true; });
+  narrow.addEventListener && narrow.addEventListener('change', syncSettings);
+
   // ---------- Steuerung oben
   function renderTopics() {
     $('topics').innerHTML = '';
@@ -188,7 +238,7 @@
       b.className = 'chip'; b.setAttribute('aria-pressed', t.id === topic);
       const c = store.counts[t.id];
       b.innerHTML = esc(t.name) + (c ? `<span class="cnt">✓ ${c}</span>` : '');
-      b.onclick = () => { topic = t.id; store.topic = topic; save(); renderTopics(); renderSubs(); newTask(); };
+      b.onclick = () => { topic = t.id; store.topic = topic; save(); renderTopics(); renderSubs(); renderSummary(); newTask({ focus: false }); };
       if (t.id === topic) setTimeout(() => b.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
       $('topics').appendChild(b);
     }
@@ -196,7 +246,7 @@
   function renderLevels() {
     document.querySelectorAll('#levels button').forEach(b => {
       b.setAttribute('aria-pressed', +b.dataset.l === level);
-      b.onclick = () => { level = +b.dataset.l; store.level = level; save(); renderLevels(); newTask(); };
+      b.onclick = () => { level = +b.dataset.l; store.level = level; save(); renderLevels(); renderSummary(); newTask({ focus: false }); };
     });
   }
 
@@ -218,12 +268,19 @@
     box.querySelectorAll('input').forEach(cb => cb.onchange = () => {
       const now = [...box.querySelectorAll('input:checked')].map(x => x.value);
       if (!now.length) { cb.checked = true; return; } // mindestens eine Art bleibt an
-      store.subs[topic] = now; save(); newTask();
+      store.subs[topic] = now; save(); newTask({ focus: false });
     });
   }
 
   // ---------- Neue Aufgabe
-  function newTask() {
+  let taskNo = 0;
+  function newTask(opts) {
+    opts = opts || {};
+    // Alte Eingaben wirklich leeren (manche Handy-Tastaturen schreiben sonst noch in das alte Feld)
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    $('answer').querySelectorAll('input').forEach(i => { i.value = ''; });
+    $('answer').innerHTML = '';
+    taskNo++;
     for (let i = 0; i < 20; i++) {
       task = Bruch.generate(topic, level, { subs: enabledSubs() });
       if (!recent.includes(task.prompt)) break;
@@ -239,24 +296,31 @@
     $('toggleSol').textContent = 'Lösungsweg zeigen';
     $('check').textContent = 'Prüfen';
     $('check').hidden = task.answer.kind === 'cmp';
-    renderAnswer();
+    renderAnswer(opts.focus);
     renderStats();
+    // Am Handy: Aufgabe nach oben holen, falls man weit unten (z. B. im Lösungsweg) war
+    if (opts.scroll !== false && narrow.matches) {
+      const top = document.querySelector('.card').getBoundingClientRect().top;
+      if (top < 0) document.querySelector('.card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
   }
 
-  function numInput(id, label, cls) {
-    return `<input class="num ${cls || ''}" id="${id}" inputmode="numeric" autocomplete="off" aria-label="${label}">`;
+  function numInput(id, label, cls, hint) {
+    // eigener name pro Aufgabe: kein Vorschlag/Wiederherstellen alter Werte durch den Browser
+    return `<input class="num ${cls || ''}" id="${id}" name="${id}-${taskNo}" type="text" inputmode="numeric" pattern="[0-9]*" ` +
+      `autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="${hint || 'done'}" aria-label="${label}" value="">`;
   }
-  function renderAnswer() {
+  function renderAnswer(focus) {
     const a = task.answer, box = $('answer');
     if (a.kind === 'frac' || a.kind === 'fracExact') {
       const showWhole = a.kind === 'frac' && a.form === 'mixed';
       box.innerHTML = `<span class="eq">=</span><span class="frac">` +
-        (showWhole ? `<span class="whole-wrap">${numInput('w', 'Ganze')}<small>Ganze</small></span>` : '') +
-        `<span class="stack">${numInput('n', 'Zähler')}<span class="bar"></span>${numInput('d', 'Nenner')}</span></span>`;
+        (showWhole ? `<span class="whole-wrap">${numInput('w', 'Ganze', '', 'next')}<small>Ganze</small></span>` : '') +
+        `<span class="stack">${numInput('n', 'Zähler', '', 'next')}<span class="bar"></span>${numInput('d', 'Nenner')}</span></span>`;
     } else if (a.kind === 'int') {
       box.innerHTML = `<span class="eq">=</span>${numInput('v', 'Ergebnis', 'wide')}${a.unit ? `<span class="unit">${esc(a.unit)}</span>` : ''}`;
     } else if (a.kind === 'dec') {
-      box.innerHTML = `<span class="eq">=</span><input class="num wide" id="v" inputmode="decimal" autocomplete="off" aria-label="Dezimalzahl" placeholder="z. B. 0,25">`;
+      box.innerHTML = `<span class="eq">=</span><input class="num wide" id="v" name="v-${taskNo}" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Dezimalzahl" placeholder="z. B. 0,25" value="">`;
     } else if (a.kind === 'cmp') {
       box.innerHTML = `<div class="cmpbtns">${['<', '=', '>'].map(c => `<button data-c="${c}" aria-label="${c === '<' ? 'kleiner' : c === '>' ? 'größer' : 'gleich'}">${c}</button>`).join('')}</div>`;
       box.querySelectorAll('button').forEach(b => b.onclick = () => submit({ v: b.dataset.c }));
@@ -271,11 +335,20 @@
       $('resetOrder').onclick = resetOrder;
       renderChain();
     }
-    box.querySelectorAll('input').forEach(inp => {
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); onCheck(); } });
+    const inputs = [...box.querySelectorAll('input')];
+    inputs.forEach((inp, i) => {
+      // Enter/„Weiter“: zum nächsten leeren Feld springen, erst im letzten Feld prüfen
+      inp.addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const next = inputs.slice(i + 1).find(x => x.value.trim() === '' && !(x.id === 'w'));
+        if (next && inp.value.trim() !== '' && !solved && !revealed) next.focus(); else onCheck();
+      });
+      inp.addEventListener('focus', () => { try { inp.select(); } catch (e) { /* egal */ } });
     });
-    const first = (a.form !== 'mixed' && $('n')) || box.querySelector('input');
-    if (first && matchMedia('(pointer: fine)').matches) first.focus();
+    const first = (a.form !== 'mixed' && $('n')) || inputs[0];
+    // Desktop: immer fokussieren. Handy/Tablet: nur nach einem Antippen (sonst springt beim Laden die Tastatur auf)
+    if (first && (!touch || focus === true)) first.focus({ preventScroll: true });
   }
   function renderChain() {
     const a = task.answer;
@@ -297,7 +370,7 @@
   }
 
   function onCheck() {
-    if (solved || revealed) { newTask(); return; }
+    if (solved || revealed) { newTask({ focus: true }); return; }
     submit(readInput());
   }
 
@@ -307,7 +380,7 @@
     const r = Bruch.check(task, input);
     const fb = $('feedback');
     fb.className = 'feedback ' + r.status;
-    if (r.status === 'invalid') { fb.innerHTML = r.msg; return; }
+    if (r.status === 'invalid') { fb.innerHTML = r.msg; if (narrow.matches) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
     tries++;
     if (r.status === 'correct') {
       solved = true;
@@ -319,7 +392,7 @@
       fb.innerHTML = `<strong>✓ ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</strong>` +
         (first ? (session.streak >= 3 ? `${session.streak} richtig hintereinander!` : 'Gleich beim ersten Versuch.') : 'Weiter so!');
       $('check').hidden = false; $('check').textContent = 'Nächste Aufgabe';
-      $('check').focus();
+      $('check').focus({ preventScroll: true }); // schließt am Handy die Tastatur, damit man das Lob sieht
       if (task.answer.kind === 'order') { $('resetOrder').hidden = true; }
     } else {
       session.streak = 0;
@@ -328,6 +401,7 @@
       if (task.answer.kind === 'order') resetOrder();
     }
     renderStats();
+    if (narrow.matches) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function renderSolution() {
@@ -341,11 +415,13 @@
     const el = $('solution');
     if (el.hidden) {
       renderSolution(); el.hidden = false; $('toggleSol').textContent = 'Lösungsweg ausblenden';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (narrow.matches) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
       if (!solved) { revealed = true; session.streak = 0; $('check').hidden = false; $('check').textContent = 'Nächste Aufgabe'; renderStats(); }
     } else { el.hidden = true; $('toggleSol').textContent = 'Lösungsweg zeigen'; }
   };
   $('check').onclick = onCheck;
-  $('next').onclick = newTask;
+  $('next').onclick = () => newTask({ focus: true });
 
   function renderStats() {
     $('stats').innerHTML = session.done
@@ -357,7 +433,9 @@
   document.querySelectorAll('details.help li').forEach(li => { li.innerHTML = rich(li.innerHTML); });
 
   window.bruchtrainer = { get task() { return task; } }; // für Tests
-  renderTopics(); renderLevels(); renderSubs(); newTask();
+  window.addEventListener('pageshow', e => { if (e.persisted) newTask({ focus: false }); });
+  syncSettings(); renderSummary();
+  renderTopics(); renderLevels(); renderSubs(); newTask({ focus: false, scroll: false });
 })();
 </script>
 </body>
