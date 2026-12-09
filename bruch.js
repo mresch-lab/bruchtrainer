@@ -373,7 +373,7 @@
     const g = gcd(v.n * D.k, D.p);
     return {
       prompt: `Schreibe als Bruch: $${decTex(D.str)}$`,
-      answer: ans(v), hint: 'Vollständig gekürzten Bruch angeben – keine gemischte Zahl.',
+      answer: Object.assign(ans(v), { reduced: false }), hint: 'Gib den Bruch an – kürzen ist hier freiwillig.',
       steps: [
         { note: `${D.len} ${D.len === 1 ? 'Nachkommastelle' : 'Nachkommastellen'} → Nenner ${D.p}`, tex: `${decTex(D.str)} = ${F(v.n * D.k, D.p)}` },
         ...(g > 1 ? [{ note: `kürzen durch ${g}`, tex: `= ${F(v.n, v.d)}` }] : []),
@@ -685,7 +685,7 @@
 
   function check(task, input) {
     const a = task.answer;
-    const res = (status, msg) => ({ status, msg: msg || '' });
+    const res = (status, msg, code) => ({ status, msg: msg || '', code: code || null });
     if (a.kind === 'frac') {
       const p = parseFrac(input);
       if (p.err) return res('invalid', p.err);
@@ -694,7 +694,8 @@
       if (p.hasW && p.hasFrac && p.n === 0) return res('almost', 'Der Wert stimmt – lass Zähler und Nenner leer, wenn das Ergebnis eine ganze Zahl ist.');
       if (a.form === 'improper' && p.hasW && p.hasFrac) return res('almost', 'Der Wert stimmt – gib das Ergebnis aber als Bruch <b>ohne Ganze</b> an.');
       if (a.form === 'mixed' && !a.v.isInt() && a.v.n > a.v.d && !p.hasW) return res('almost', 'Der Wert stimmt – schreibe das Ergebnis aber als <b>gemischte Zahl</b> (Ganze ins linke Kästchen).');
-      if (a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) return res('almost', `Richtig gerechnet – aber noch nicht vollständig gekürzt (${p.n} und ${p.d} sind beide durch ${gcd(p.n, p.d)} teilbar).`);
+      if (a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) return res('almost', `Richtig gerechnet! Jetzt noch kürzen – ${p.n} und ${p.d} sind beide durch ${gcd(p.n, p.d)} teilbar.`, 'notReduced');
+      if (!a.reduced && p.hasFrac && gcd(p.n, p.d) !== 1) return res('correct', `Gekürzt wäre das $${T(a.v)}$.`);
       return res('correct');
     }
     if (a.kind === 'fracExact') {

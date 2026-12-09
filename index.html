@@ -59,6 +59,8 @@
   .answer .eq { font-size: 1.4rem; }
   input.num { font: inherit; font-size: 1.25rem; text-align: center; width: 4.2em; padding: 6px 4px; border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
   input.num:focus { outline: none; border-color: var(--accent); }
+  input.num.done { border-style: dashed; color: var(--muted); }
+  .reduce-step { display: inline-flex; align-items: center; gap: 12px; }
   input.wide { width: 8em; }
   .frac { display: inline-flex; align-items: center; gap: 8px; }
   .stack { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -198,7 +200,7 @@
   if (!TOPICS.some(t => t.id === topic)) topic = 'mix';
   let level = +(params.get('stufe') || store.level || 1);
   if (![1, 2, 3].includes(level)) level = 1;
-  let task = null, tries = 0, solved = false, revealed = false, order = [];
+  let task = null, tries = 0, solved = false, revealed = false, order = [], groups = 1;
   const recent = [];
   const session = { done: 0, first: 0, streak: 0 };
 
@@ -286,7 +288,7 @@
       if (!recent.includes(task.prompt)) break;
     }
     recent.push(task.prompt); if (recent.length > 8) recent.shift();
-    tries = 0; solved = false; revealed = false; order = [];
+    tries = 0; solved = false; revealed = false; order = []; groups = 1;
     $('topicName').textContent = task.topicName + (task.subName && topic !== 'mix' ? ' · ' + task.subName : '');
     $('levelName').textContent = LEVELS[level];
     $('prompt').innerHTML = rich(task.prompt, true);
@@ -336,6 +338,12 @@
       renderChain();
     }
     const inputs = [...box.querySelectorAll('input')];
+    wireInputs(inputs);
+    const first = (a.form !== 'mixed' && $('n')) || inputs[0];
+    // Desktop: immer fokussieren. Handy/Tablet: nur nach einem Antippen (sonst springt beim Laden die Tastatur auf)
+    if (first && (!touch || focus === true)) first.focus({ preventScroll: true });
+  }
+  function wireInputs(inputs) {
     inputs.forEach((inp, i) => {
       // Enter/„Weiter“: zum nächsten leeren Feld springen, erst im letzten Feld prüfen
       inp.addEventListener('keydown', e => {
@@ -346,9 +354,19 @@
       });
       inp.addEventListener('focus', () => { try { inp.select(); } catch (e) { /* egal */ } });
     });
-    const first = (a.form !== 'mixed' && $('n')) || inputs[0];
-    // Desktop: immer fokussieren. Handy/Tablet: nur nach einem Antippen (sonst springt beim Laden die Tastatur auf)
-    if (first && (!touch || focus === true)) first.focus({ preventScroll: true });
+  }
+  // Richtig gerechnet, aber nicht fertig gekürzt: rechts daneben „= ▢/▢“ zum Weiterkürzen
+  function addReduceStep() {
+    const box = $('answer');
+    box.querySelectorAll('input').forEach(i => { i.readOnly = true; i.classList.add('done'); });
+    groups++;
+    const g = document.createElement('span');
+    g.className = 'reduce-step';
+    g.innerHTML = `<span class="eq">=</span><span class="frac"><span class="stack">${numInput('n' + groups, 'Zähler gekürzt', '', 'next')}<span class="bar"></span>${numInput('d' + groups, 'Nenner gekürzt')}</span></span>`;
+    box.appendChild(g);
+    const inputs = [...g.querySelectorAll('input')];
+    wireInputs(inputs);
+    inputs[0].focus({ preventScroll: true });
   }
   function renderChain() {
     const a = task.answer;
@@ -364,6 +382,7 @@
   function readInput() {
     const v = id => { const el = $(id); return el ? el.value : ''; };
     const a = task.answer;
+    if (groups > 1) return { n: v('n' + groups), d: v('d' + groups) }; // zählt die letzte Kürz-Stufe
     if (a.kind === 'frac' || a.kind === 'fracExact') return { w: v('w'), n: v('n'), d: v('d') };
     if (a.kind === 'order') return { v: order.slice() };
     return { v: v('v') };
@@ -380,6 +399,13 @@
     const r = Bruch.check(task, input);
     const fb = $('feedback');
     fb.className = 'feedback ' + r.status;
+    if (r.code === 'notReduced' && task.answer.form !== 'mixed') {
+      fb.className = 'feedback almost';
+      fb.innerHTML = `<strong>Fast fertig!</strong>${rich(r.msg)}`;
+      if (groups < 5) addReduceStep();
+      if (narrow.matches) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return;
+    }
     if (r.status === 'invalid') { fb.innerHTML = r.msg; if (narrow.matches) fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
     tries++;
     if (r.status === 'correct') {
@@ -390,7 +416,9 @@
       if (topic === 'mix') store.counts.mix = (store.counts.mix || 0) + 1;
       save(); renderTopics();
       fb.innerHTML = `<strong>✓ ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</strong>` +
-        (first ? (session.streak >= 3 ? `${session.streak} richtig hintereinander!` : 'Gleich beim ersten Versuch.') : 'Weiter so!');
+        (first ? (session.streak >= 3 ? `${session.streak} richtig hintereinander!` : 'Gleich beim ersten Versuch.') : 'Weiter so!') +
+        (r.msg ? `<br>${rich(r.msg)}` : '');
+      $('answer').querySelectorAll('input').forEach(i => { i.readOnly = true; });
       $('check').hidden = false; $('check').textContent = 'Nächste Aufgabe';
       $('check').focus({ preventScroll: true }); // schließt am Handy die Tastatur, damit man das Lob sieht
       if (task.answer.kind === 'order') { $('resetOrder').hidden = true; }
