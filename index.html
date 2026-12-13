@@ -219,6 +219,7 @@
   let level = +(params.get('stufe') || store.level || 1);
   if (![1, 2, 3].includes(level)) level = 1;
   let task = null, tries = 0, solved = false, revealed = false, order = [], groups = 1, reduceTip = null;
+  let partGroups = {}, partTips = {}; // Kürz-Stufen pro Teilfrage (Textaufgaben)
   const recent = [];
   const session = { done: 0, first: 0, streak: 0 };
 
@@ -306,7 +307,7 @@
       if (!recent.includes(task.prompt)) break;
     }
     recent.push(task.prompt); if (recent.length > 8) recent.shift();
-    tries = 0; solved = false; revealed = false; order = []; groups = 1; reduceTip = null;
+    tries = 0; solved = false; revealed = false; order = []; groups = 1; reduceTip = null; partGroups = {}; partTips = {};
     $('topicName').textContent = task.topicName + (task.subName && topic !== 'mix' ? ' · ' + task.subName : '');
     $('levelName').textContent = LEVELS[level];
     $('prompt').innerHTML = rich(task.prompt, true);
@@ -381,6 +382,19 @@
       inp.addEventListener('focus', () => { try { inp.select(); } catch (e) { /* egal */ } });
     });
   }
+  // dasselbe für eine Teilfrage einer Textaufgabe
+  function addPartReduceStep(i) {
+    const row = $('mq' + i), area = row.querySelector('.mq-a'), mark = area.querySelector('.mark');
+    area.querySelectorAll('input').forEach(x => { x.readOnly = true; x.classList.add('done'); });
+    const g = (partGroups[i] || 1) + 1; partGroups[i] = g;
+    const span = document.createElement('span');
+    span.className = 'reduce-step';
+    span.innerHTML = `<span class="eq">=</span><span class="frac"><span class="stack">${numInput('p' + i + 'n' + g, 'Zähler gekürzt', '', 'next')}<span class="bar"></span>${numInput('p' + i + 'd' + g, 'Nenner gekürzt', '', 'next')}</span></span>`;
+    area.insertBefore(span, mark);
+    const inputs = [...span.querySelectorAll('input')];
+    wireInputs(inputs);
+    return inputs[0];
+  }
   // Richtig gerechnet, aber nicht fertig gekürzt: rechts daneben „= ▢/▢“ zum Weiterkürzen
   function addReduceStep() {
     const box = $('answer');
@@ -408,7 +422,11 @@
   function readInput() {
     const v = id => { const el = $(id); return el ? el.value : ''; };
     const a = task.answer;
-    if (task.answer.kind === 'multi') return { parts: task.answer.parts.map((p, i) => p.kind === 'frac' ? { n: v('p' + i + 'n'), d: v('p' + i + 'd') } : { v: v('p' + i) }) };
+    if (task.answer.kind === 'multi') return { parts: task.answer.parts.map((p, i) => {
+      if (p.kind !== 'frac') return { v: v('p' + i) };
+      const g = partGroups[i] || 1, suf = g > 1 ? String(g) : ''; // zählt die letzte Kürz-Stufe
+      return { n: v('p' + i + 'n' + suf), d: v('p' + i + 'd' + suf) };
+    }) };
     if (groups > 1) return { n: v('n' + groups), d: v('d' + groups) }; // zählt die letzte Kürz-Stufe
     if (a.kind === 'frac' || a.kind === 'fracExact') return { w: v('w'), n: v('n'), d: v('d') };
     if (a.kind === 'order') return { v: order.slice() };
@@ -428,19 +446,38 @@
     fb.className = 'feedback ' + r.status;
     if (task.answer.kind === 'multi' && r.parts) {
       // jede Teilfrage einzeln markieren; richtige werden gesperrt
+      let anyWrong = false, focusEl = null;
       r.parts.forEach((pr, i) => {
         const row = $('mq' + i), mark = row.querySelector('.mark'), pfb = row.querySelector('.mq-fb');
-        row.classList.remove('ok', 'bad');
+        if (row.classList.contains('ok')) return; // schon erledigt
+        row.classList.remove('bad');
         if (pr.status === 'correct') { row.classList.add('ok'); mark.textContent = '✓'; pfb.innerHTML = ''; row.querySelectorAll('input').forEach(x => { x.readOnly = true; }); }
         else if (pr.status === 'invalid') { mark.textContent = ''; pfb.innerHTML = ''; }
-        else { row.classList.add('bad'); mark.textContent = '!'; pfb.innerHTML = rich(pr.msg); }
+        else if (pr.code === 'notReduced') {
+          // richtig gerechnet, nur nicht fertig gekürzt: daneben weiterkürzen (zählt nicht als Fehler)
+          row.classList.add('bad'); mark.textContent = '';
+          partTips[i] = pr.tip;
+          pfb.innerHTML = `${rich(pr.msg)} <button class="btn link tipbtn" type="button">Tipp</button>`;
+          pfb.querySelector('.tipbtn').onclick = e => { e.target.outerHTML = `<br>Tipp: ${esc(partTips[i])}`; };
+          const el = (partGroups[i] || 1) < 5 ? addPartReduceStep(i) : null;
+          if (!focusEl && el) focusEl = el;
+        } else {
+          anyWrong = true;
+          row.classList.add('bad'); mark.textContent = '!';
+          const inReduce = (partGroups[i] || 1) > 1 && pr.status === 'wrong';
+          pfb.innerHTML = inReduce
+            ? 'Beim Kürzen ist etwas schiefgegangen – Zähler und Nenner müssen durch <b>dieselbe</b> Zahl dividiert werden.' + (partTips[i] ? `<br>Tipp: ${esc(partTips[i])}` : '')
+            : rich(pr.msg);
+          if (!focusEl) focusEl = row.querySelector('input:not([readonly])');
+        }
       });
       if (r.status !== 'correct') {
-        tries++; session.streak = 0;
-        fb.className = 'feedback wrong';
-        fb.innerHTML = `<strong>Noch nicht ganz.</strong>${r.msg} Schau dir die markierten Antworten noch einmal an.`;
-        const firstBad = document.querySelector('.mq.bad input:not([readonly])');
-        if (firstBad) firstBad.focus({ preventScroll: true });
+        if (anyWrong) { tries++; session.streak = 0; }
+        fb.className = 'feedback ' + (anyWrong ? 'wrong' : 'almost');
+        fb.innerHTML = anyWrong
+          ? `<strong>Noch nicht ganz.</strong>${r.msg} Schau dir die markierten Antworten noch einmal an.`
+          : '<strong>Fast fertig!</strong>Richtig gerechnet – jetzt noch vollständig kürzen.';
+        if (focusEl) focusEl.focus({ preventScroll: true });
         renderStats();
         return;
       }
