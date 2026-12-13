@@ -618,6 +618,8 @@
   const cap = s => s[0].toUpperCase() + s.slice(1);
   const Fs = f => `$${F(f.n, f.d)}$`;                  // Bruch im Fließtext
   const partOf = (W, f) => f.n === 1 ? `${W} : ${f.d}` : `${W} : ${f.d} \\cdot ${f.n}`;
+  // Bruchteil von W: zuerst als Multiplikation anschreiben, dann in eine Division umformen
+  const ofTex = (W, f, res) => `${W} \\cdot ${F(f.n, f.d)} = ${partOf(W, f)} = ${res}`;
   const LETTERS = 'abcdefgh';
   // einfache Brüche für den Einstieg, etwas mehr Auswahl danach
   const EASY = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], [1, 8], [3, 8], [5, 8], [1, 10], [3, 10]];
@@ -653,12 +655,18 @@
   // „1 − a − b“ im Heft-Stil
   function restSolve(fs) { return solve(leftAssoc([new Fr(1), ...fs], fs.map(() => '-'))); }
 
-  function multiTask(text, qs, steps, answerSentence) {
+  // qs: [{ q, a, sol: [{ note?, tex? }] }] – der Lösungsweg wird nach a), b), … gegliedert
+  function multiTask(text, qs, answerSentence) {
+    const steps = [];
+    qs.forEach((q, i) => {
+      steps.push({ head: `${LETTERS[i]}) ${q.q}` });
+      q.sol.forEach(x => steps.push(x));
+    });
     return {
       prompt: text,
       answer: { kind: 'multi', parts: qs.map((q, i) => Object.assign({ label: `${LETTERS[i]}) ${q.q}` }, q.a)) },
       hint: 'Bei „Wie viele …“ die Anzahl eingeben, bei „Welcher Bruchteil …“ einen vollständig gekürzten Bruch.',
-      steps: [...steps, { note: `Antwort: ${answerSentence}` }],
+      steps: [...steps, { head: 'Antwort', note: answerSentence }],
       traps: [],
     };
   }
@@ -680,21 +688,20 @@
       const text = `${c.intro(W)} ${list.length > 1 ? list.slice(0, -1).join(', ') + ' und ' + list[list.length - 1] : list[0]}. ${restSentence}`;
       // Anzahl und/oder Bruchteil des Rests – manchmal beides
       const ask = pick(['beides', 'beides', 'anzahl', 'bruchteil']);
-      const qs = r.fs.map((f, i) => ({ q: `Wie viele ${c.who === 'm²' ? 'm²' : c.who} ${c.parts[idx[i]]}?`,
-        a: intAns(counts[i], c.who, [{ v: f.n, msg: COUNT_NOT_FRAC }, { v: f.d, msg: COUNT_NOT_FRAC }]) }));
-      if (ask !== 'bruchteil') qs.push({ q: `Wie viele ${c.who} ${c.rest}?`, a: intAns(restCount, c.who, [{ v: r.rest.n, msg: COUNT_NOT_FRAC }]) });
-      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil ${c.whole} ${c.restSg}?`,
-        a: fracAns(r.rest, [{ v: new Fr(restCount), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist ein Bruchteil aus der Angabe – gefragt ist der <b>Rest</b>.' }))]) });
+      const qs = r.fs.map((f, i) => ({ q: `Wie viele ${c.who} ${c.parts[idx[i]]}?`,
+        a: intAns(counts[i], c.who, [{ v: f.n, msg: COUNT_NOT_FRAC }, { v: f.d, msg: COUNT_NOT_FRAC }]),
+        sol: [{ tex: ofTex(W, f, counts[i]) }] }));
+      const restAsk = ask !== 'bruchteil';
+      qs.push({ q: `Wie viele ${c.who} ${c.rest}?`, a: intAns(restCount, c.who, [{ v: r.rest.n, msg: COUNT_NOT_FRAC }]),
+        sol: [{ note: 'Gesamtmenge minus alle Teile', tex: `${W} - ${counts.join(' - ')} = ${restCount}` }] });
+      if (!restAsk) qs.pop();
       const S = restSolve(r.fs);
-      const steps = [
-        { note: 'Bruchteil von der Gesamtmenge: durch den Nenner dividieren, mit dem Zähler multiplizieren', tex: r.fs.map((f, i) => `${partOf(W, f)} = ${counts[i]}`).join(' \\qquad ') },
-        { note: 'Rest: Gesamtmenge minus alle Teile', tex: `${W} - ${counts.join(' - ')} = ${restCount}` },
-        { note: 'Bruchteil des Rests: das Ganze (1) minus alle Bruchteile', tex: S.tex },
-        { note: `Probe: $${F(restCount, W)} = ${F(r.rest.n, r.rest.d)}$` },
-      ];
+      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil ${c.whole} ${c.restSg}?`,
+        a: fracAns(r.rest, [{ v: new Fr(restCount), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist ein Bruchteil aus der Angabe – gefragt ist der <b>Rest</b>.' }))]),
+        sol: [{ note: 'Das Ganze (1) minus alle Bruchteile', tex: S.tex }, { note: `Probe: ${restCount} von ${W} sind $${F(restCount, W)} = ${F(r.rest.n, r.rest.d)}$` }] });
       const ans = r.fs.map((f, i) => `${counts[i]} ${c.who} ${c.parts[idx[i]]}`).join(', ') +
         `, ${restCount} ${c.who} ${c.rest}. Das ist $${F(r.rest.n, r.rest.d)}$ ${c.whole}.`;
-      return multiTask(text, qs, steps, cap(ans));
+      return multiTask(text, qs, cap(ans));
     }
   }
 
@@ -716,35 +723,26 @@
         const left = new Fr(rest2, W).red();
         const text = `${c.head(name, W)} ${cap(pr)} gibt ${Fs(a)} davon ${items[0]} aus. Vom Rest gibt ${pr} ${Fs(b)} ${items[1]} aus.`;
         const qs = [
-          { q: `Wie viel Euro gibt ${name} ${items[0]} aus?`, a: intAns(s1, '€') },
-          { q: `Wie viel Euro gibt ${name} ${items[1]} aus?`, a: intAns(s2, '€', W % b.d === 0 && W / b.d * b.n !== s2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>vom Rest</b>, nicht vom ganzen Geld!` }] : []) },
-          { q: `Wie viel Geld bleibt ${dat}?`, a: intAns(rest2, '€') },
+          { q: `Wie viel Euro gibt ${name} ${items[0]} aus?`, a: intAns(s1, '€'), sol: [{ tex: ofTex(W, a, s1) }] },
+          { q: `Wie viel Euro gibt ${name} ${items[1]} aus?`, a: intAns(s2, '€', W % b.d === 0 && W / b.d * b.n !== s2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>vom Rest</b>, nicht vom ganzen Geld!` }] : []),
+            sol: [{ note: 'Zuerst ausrechnen, was nach a) übrig ist', tex: `${W} - ${s1} = ${rest1}` }, { note: `Davon ${Fs(b)} – Achtung: vom Rest, nicht von ${W} €!`, tex: ofTex(rest1, b, s2) }] },
+          { q: `Wie viel Geld bleibt ${dat}?`, a: intAns(rest2, '€'), sol: [{ tex: `${rest1} - ${s2} = ${rest2}` }] },
         ];
-        if (chance(0.5)) qs.push({ q: `Welcher Bruchteil des ganzen Geldes bleibt ${dat}?`, a: fracAns(left, [{ v: new Fr(rest2), msg: FRAC_NOT_COUNT }, { v: new Fr(1).sub(b), msg: 'Das ist der Bruchteil vom <b>Rest</b> – gefragt ist der Bruchteil vom <b>ganzen</b> Geld.' }]) });
-        const steps = [
-          { note: `${cap(items[0])}`, tex: `${partOf(W, a)} = ${s1}` },
-          { note: 'Was danach übrig ist', tex: `${W} - ${s1} = ${rest1}` },
-          { note: `${cap(items[1])} – Achtung: vom Rest, nicht von ${W} €!`, tex: `${partOf(rest1, b)} = ${s2}` },
-          { note: 'Was am Ende bleibt', tex: `${rest1} - ${s2} = ${rest2}` },
-          ...(qs.length > 3 ? [{ note: 'Bruchteil vom ganzen Geld', tex: `${F(rest2, W)}${gcd(rest2, W) > 1 ? ' = ' + F(left.n, left.d) : ''}` }] : []),
-        ];
-        return multiTask(text, qs, steps, `${name} gibt ${s1} € ${items[0]} und ${s2} € ${items[1]} aus. Es bleiben ${dat} ${rest2} €.`);
+        if (chance(0.5)) qs.push({ q: `Welcher Bruchteil des ganzen Geldes bleibt ${dat}?`, a: fracAns(left, [{ v: new Fr(rest2), msg: FRAC_NOT_COUNT }, { v: new Fr(1).sub(b), msg: 'Das ist der Bruchteil vom <b>Rest</b> – gefragt ist der Bruchteil vom <b>ganzen</b> Geld.' }]),
+          sol: [{ note: `${rest2} € von ${W} €`, tex: gcd(rest2, W) > 1 ? `${F(rest2, W)} = ${cancelFrac(rest2, W)} = ${F(left.n, left.d)}` : F(rest2, W) }] });
+        return multiTask(text, qs, `${name} gibt ${s1} € ${items[0]} und ${s2} € ${items[1]} aus. Es bleiben ${dat} ${rest2} €.`);
       }
       const k = L === 1 ? 1 : 2;
       const r = splitFracs(k, W, L); if (!r) continue;
       const sp = r.fs.map(f => W / f.d * f.n), left = W - sp.reduce((a, b) => a + b, 0);
       const text = `${c.head(name, W)} ${cap(pr)} gibt ${r.fs.map((f, i) => `${Fs(f)} davon ${items[i]}`).join(' und ')} aus.`;
-      const qs = r.fs.map((f, i) => ({ q: `Wie viel Euro gibt ${name} ${items[i]} aus?`, a: intAns(sp[i], '€', [{ v: f.n, msg: COUNT_NOT_FRAC }]) }));
+      const qs = r.fs.map((f, i) => ({ q: `Wie viel Euro gibt ${name} ${items[i]} aus?`, a: intAns(sp[i], '€', [{ v: f.n, msg: COUNT_NOT_FRAC }]), sol: [{ tex: ofTex(W, f, sp[i]) }] }));
       const ask = L === 1 ? pick(['anzahl', 'anzahl', 'beides']) : pick(['beides', 'beides', 'anzahl', 'bruchteil']);
-      if (ask !== 'bruchteil') qs.push({ q: `Wie viel Geld bleibt ${dat}?`, a: intAns(left, '€') });
-      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil des Geldes bleibt ${dat}?`, a: fracAns(r.rest, [{ v: new Fr(left), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist der Bruchteil, den ' + pr + ' ausgibt – gefragt ist, was <b>bleibt</b>.' }))]) });
+      if (ask !== 'bruchteil') qs.push({ q: `Wie viel Geld bleibt ${dat}?`, a: intAns(left, '€'), sol: [{ note: 'Ganzes Geld minus alle Ausgaben', tex: `${W} - ${sp.join(' - ')} = ${left}` }] });
       const S = restSolve(r.fs);
-      const steps = [
-        { note: 'Ausgaben: durch den Nenner dividieren, mit dem Zähler multiplizieren', tex: r.fs.map((f, i) => `${partOf(W, f)} = ${sp[i]}`).join(' \\qquad ') },
-        { note: 'Was bleibt', tex: `${W} - ${sp.join(' - ')} = ${left}` },
-        ...(ask !== 'anzahl' ? [{ note: 'Bruchteil, der bleibt: das Ganze (1) minus alle Bruchteile', tex: S.tex }, { note: `Probe: $${F(left, W)} = ${F(r.rest.n, r.rest.d)}$` }] : []),
-      ];
-      return multiTask(text, qs, steps, `${name} gibt ${r.fs.map((f, i) => `${sp[i]} € ${items[i]}`).join(' und ')} aus. Es bleiben ${dat} ${left} €.`);
+      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil des Geldes bleibt ${dat}?`, a: fracAns(r.rest, [{ v: new Fr(left), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist der Bruchteil, den ' + pr + ' ausgibt – gefragt ist, was <b>bleibt</b>.' }))]),
+        sol: [{ note: 'Das Ganze (1) minus alle Bruchteile', tex: S.tex }, { note: `Probe: ${left} € von ${W} € sind $${F(left, W)} = ${F(r.rest.n, r.rest.d)}$` }] });
+      return multiTask(text, qs, `${name} gibt ${r.fs.map((f, i) => `${sp[i]} € ${items[i]}`).join(' und ')} aus. Es bleiben ${dat} ${left} €.`);
     }
   }
 
@@ -762,18 +760,14 @@
       if (g1 % b.d) continue;
       const g2 = g1 / b.d * b.n, ab = a.mul(b);
       const text = `${c.a(W)} ${Fs(a)} ${c.g1}. ${Fs(b)} ${c.g2}.`;
-      const qs = [
-        { q: `Wie viele ${c.q2who || c.who} ${c.q2}?`, a: intAns(g2, c.who, W % b.d === 0 && W / b.d * b.n !== g2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>davon</b> – also vom Teil, nicht von allen ${W}!` }] : []) },
-        { q: `Welcher Bruchteil ${c.whole} ist das?`, a: fracAns(ab, [{ v: b, msg: `Das ist der Bruchteil vom Teil – gefragt ist der Bruchteil ${c.whole}.` }, { v: new Fr(g2), msg: FRAC_NOT_COUNT }]) },
-      ];
       const S = solve({ op: '*', l: { v: b }, r: { v: a } });
-      const steps = [
-        { note: 'Zuerst der erste Teil', tex: `${partOf(W, a)} = ${g1}` },
-        { note: '„davon“: vom ersten Teil', tex: `${partOf(g1, b)} = ${g2}` },
-        { note: `Bruchteil ${c.whole}: ${'„'}davon“ heißt „mal“`, tex: S.tex },
-        { note: `Probe: $${F(g2, W)} = ${F(ab.n, ab.d)}$` },
+      const qs = [
+        { q: `Wie viele ${c.q2who || c.who} ${c.q2}?`, a: intAns(g2, c.who, W % b.d === 0 && W / b.d * b.n !== g2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>davon</b> – also vom Teil, nicht von allen ${W}!` }] : []),
+          sol: [{ note: 'Zuerst der erste Teil', tex: ofTex(W, a, g1) }, { note: `„davon“: ${Fs(b)} vom ersten Teil`, tex: ofTex(g1, b, g2) }] },
+        { q: `Welcher Bruchteil ${c.whole} ist das?`, a: fracAns(ab, [{ v: b, msg: `Das ist der Bruchteil vom Teil – gefragt ist der Bruchteil ${c.whole}.` }, { v: new Fr(g2), msg: FRAC_NOT_COUNT }]),
+          sol: [{ note: '„davon“ heißt „mal“', tex: S.tex }, { note: `Probe: ${g2} von ${W} sind $${F(g2, W)} = ${F(ab.n, ab.d)}$` }] },
       ];
-      return multiTask(text, qs, steps, `${g2} ${c.q2who || c.who} ${c.q2}. Das ist $${F(ab.n, ab.d)}$ ${c.whole}.`);
+      return multiTask(text, qs, `${g2} ${c.q2who || c.who} ${c.q2}. Das ist $${F(ab.n, ab.d)}$ ${c.whole}.`);
     }
   }
   function genText(L, sub) {
@@ -800,7 +794,7 @@
       { id: 'kehrwert', name: 'Kehrwert' }, { id: 'bruchDurchZahl', name: 'Bruch : Zahl' },
       { id: 'zahlDurchBruch', name: 'Zahl : Bruch' }, { id: 'bruchDurchBruch', name: 'Bruch : Bruch', w: 2 }] },
     { id: 'klapustri', name: 'Vorrangregel (KlaPuStri)', gen: genKlapustri, subs: [] },
-    { id: 'text', name: 'Textaufgaben', gen: genText, subs: [
+    { id: 'text', name: 'Textaufgaben', isNew: true, gen: genText, subs: [
       { id: 'aufteilen', name: 'Aufteilen (Rest)', w: 2 }, { id: 'ausgeben', name: 'Geld ausgeben', w: 2 }, { id: 'davon', name: 'Bruchteil „davon“' }] },
   ];
 
