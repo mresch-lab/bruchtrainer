@@ -610,6 +610,176 @@
     }, 40000);
   }
 
+  // ================================================================== Textaufgaben
+  // Zahlen werden so gewählt, dass alles glatt aufgeht. Keine Umkehraufgaben (Teil gegeben → Ganzes gesucht).
+  const NAMES = [['Lena', 'sie'], ['Ben', 'er'], ['Emma', 'sie'], ['David', 'er'], ['Mia', 'sie'], ['Noah', 'er'], ['Sara', 'sie'], ['Elias', 'er'],
+    ['Amira', 'sie'], ['Luka', 'er'], ['Zeynep', 'sie'], ['Jonas', 'er'], ['Anna', 'sie'], ['Mateo', 'er'], ['Fatima', 'sie'], ['Paul', 'er'],
+    ['Hannah', 'sie'], ['Leon', 'er'], ['Nina', 'sie'], ['Ivan', 'er'], ['Ayla', 'sie'], ['Felix', 'er']];
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  const Fs = f => `$${F(f.n, f.d)}$`;                  // Bruch im Fließtext
+  const partOf = (W, f) => f.n === 1 ? `${W} : ${f.d}` : `${W} : ${f.d} \\cdot ${f.n}`;
+  const LETTERS = 'abcdefgh';
+  // einfache Brüche für den Einstieg, etwas mehr Auswahl danach
+  const EASY = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], [1, 8], [3, 8], [5, 8], [1, 10], [3, 10]];
+  const MORE = EASY.concat([[1, 6], [5, 6], [1, 12], [5, 12], [7, 12], [4, 5], [7, 10]]);
+
+  const SPLIT = [
+    { Ws: [360, 480, 540, 600, 720], intro: W => `In eine Schule gehen ${W} Schüler:innen.`, who: 'Kinder', whole: 'der Kinder',
+      parts: ['kommen mit dem Bus', 'kommen zu Fuß', 'fahren mit dem Rad', 'fahren mit der U-Bahn'], rest: 'werden mit dem Auto gebracht', restSg: 'wird mit dem Auto gebracht', restLead: 'Die übrigen' },
+    { Ws: [24, 28, 30, 32], intro: W => `In der 2a sind ${W} Kinder.`, who: 'Kinder', whole: 'der Klasse',
+      parts: ['spielen in ihrer Freizeit Fußball', 'gehen schwimmen', 'tanzen', 'spielen ein Instrument'], rest: 'machen etwas anderes', restSg: 'macht etwas anderes', restLead: 'Die übrigen' },
+    { Ws: [120, 240, 360, 480], intro: W => `Die Schulbibliothek bekommt ${W} neue Bücher.`, who: 'Bücher', whole: 'der neuen Bücher',
+      parts: ['sind Romane', 'sind Sachbücher', 'sind Comics', 'sind Lexika'], rest: 'sind Hörbücher', restSg: 'sind Hörbücher', restLead: 'Der Rest' },
+    { Ws: [60, 120, 180, 240], intro: W => `Ein Sportverein hat ${W} Mitglieder.`, who: 'Mitglieder', whole: 'der Mitglieder',
+      parts: ['spielen Fußball', 'spielen Basketball', 'spielen Tennis', 'machen Leichtathletik'], rest: 'gehen schwimmen', restSg: 'geht schwimmen', restLead: 'Die übrigen' },
+    { Ws: [48, 72, 96, 120], intro: W => `Ein Schulgarten ist ${W} m² groß.`, who: 'm²', whole: 'des Gartens',
+      parts: ['werden mit Gemüse bepflanzt', 'werden mit Kräutern bepflanzt', 'werden mit Erdbeeren bepflanzt', 'werden mit Sonnenblumen bepflanzt'], rest: 'bleiben Wiese', restSg: 'bleibt Wiese', restLead: 'Der Rest', restLeadVerb: 'bleibt Wiese' },
+  ];
+  const fracFrom = (pool, L) => { const p = pick(pool); return new Fr(p[0], p[1]); };
+
+  // k verschiedene Brüche, deren Summe < 1 ist, und bei denen W immer glatt aufgeht
+  function splitFracs(k, W, L) {
+    for (let t = 0; t < 3000; t++) {
+      const fs = [];
+      while (fs.length < k) { const f = fracFrom(L === 1 ? EASY : MORE, L); if (!fs.some(g => g.eq(f))) fs.push(f); }
+      const rest = new Fr(1).sub(fs.reduce((a, f) => a.add(f), new Fr(0)));
+      if (rest.n <= 0 || rest.n / rest.d < 0.1) continue;
+      if (!fs.every(f => W % f.d === 0) || W % rest.d) continue;
+      if (fs.reduce((a, f) => lcm(a, f.d), 1) > 24) continue;
+      return { fs, rest };
+    }
+    return null;
+  }
+  // „1 − a − b“ im Heft-Stil
+  function restSolve(fs) { return solve(leftAssoc([new Fr(1), ...fs], fs.map(() => '-'))); }
+
+  function multiTask(text, qs, steps, answerSentence) {
+    return {
+      prompt: text,
+      answer: { kind: 'multi', parts: qs.map((q, i) => Object.assign({ label: `${LETTERS[i]}) ${q.q}` }, q.a)) },
+      hint: 'Bei „Wie viele …“ die Anzahl eingeben, bei „Welcher Bruchteil …“ einen vollständig gekürzten Bruch.',
+      steps: [...steps, { note: `Antwort: ${answerSentence}` }],
+      traps: [],
+    };
+  }
+  const intAns = (v, unit, traps) => ({ kind: 'int', v, unit, traps: traps || [] });
+  const fracAns = (v, traps) => ({ kind: 'frac', v, form: 'improper', reduced: true, traps: traps || [] });
+  const COUNT_NOT_FRAC = 'Gefragt ist die <b>Anzahl</b>, nicht der Bruchteil.';
+  const FRAC_NOT_COUNT = 'Gefragt ist der <b>Bruchteil</b> (ein Bruch), nicht die Anzahl.';
+
+  function genTextAufteilen(L) {
+    for (;;) {
+      const c = pick(SPLIT), W = pick(c.Ws), k = L;               // Einstieg 1, Standard 2, Profi 3 Bruchteile
+      const r = splitFracs(k, W, L); if (!r) continue;
+      const idx = shuffle([0, 1, 2, 3]).slice(0, k).sort();
+      const counts = r.fs.map(f => W / f.d * f.n);
+      const restCount = W - counts.reduce((a, b) => a + b, 0);
+      if (restCount !== W / r.rest.d * r.rest.n) throw new Error('Textaufgabe inkonsistent');
+      const list = r.fs.map((f, i) => `${Fs(f)} ${c.parts[idx[i]]}`);
+      const restSentence = c.restLead === 'Der Rest' ? `Der Rest ${c.restSg}.` : `Die übrigen ${c.rest}.`;
+      const text = `${c.intro(W)} ${list.length > 1 ? list.slice(0, -1).join(', ') + ' und ' + list[list.length - 1] : list[0]}. ${restSentence}`;
+      // Anzahl und/oder Bruchteil des Rests – manchmal beides
+      const ask = pick(['beides', 'beides', 'anzahl', 'bruchteil']);
+      const qs = r.fs.map((f, i) => ({ q: `Wie viele ${c.who === 'm²' ? 'm²' : c.who} ${c.parts[idx[i]]}?`,
+        a: intAns(counts[i], c.who, [{ v: f.n, msg: COUNT_NOT_FRAC }, { v: f.d, msg: COUNT_NOT_FRAC }]) }));
+      if (ask !== 'bruchteil') qs.push({ q: `Wie viele ${c.who} ${c.rest}?`, a: intAns(restCount, c.who, [{ v: r.rest.n, msg: COUNT_NOT_FRAC }]) });
+      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil ${c.whole} ${c.restSg}?`,
+        a: fracAns(r.rest, [{ v: new Fr(restCount), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist ein Bruchteil aus der Angabe – gefragt ist der <b>Rest</b>.' }))]) });
+      const S = restSolve(r.fs);
+      const steps = [
+        { note: 'Bruchteil von der Gesamtmenge: durch den Nenner dividieren, mit dem Zähler multiplizieren', tex: r.fs.map((f, i) => `${partOf(W, f)} = ${counts[i]}`).join(' \\qquad ') },
+        { note: 'Rest: Gesamtmenge minus alle Teile', tex: `${W} - ${counts.join(' - ')} = ${restCount}` },
+        { note: 'Bruchteil des Rests: das Ganze (1) minus alle Bruchteile', tex: S.tex },
+        { note: `Probe: $${F(restCount, W)} = ${F(r.rest.n, r.rest.d)}$` },
+      ];
+      const ans = r.fs.map((f, i) => `${counts[i]} ${c.who} ${c.parts[idx[i]]}`).join(', ') +
+        `, ${restCount} ${c.who} ${c.rest}. Das ist $${F(r.rest.n, r.rest.d)}$ ${c.whole}.`;
+      return multiTask(text, qs, steps, cap(ans));
+    }
+  }
+
+  const SPEND = [
+    { head: (n, W) => `${n} bekommt ${W} € Taschengeld.`, Ws: [12, 16, 18, 20, 24, 30, 36, 40, 48, 60], items: ['für das Kino', 'für ein Buch', 'für Süßigkeiten', 'für ein Geschenk', 'für eine Zeitschrift'] },
+    { head: (n, W) => `${n} hat zum Geburtstag ${W} € geschenkt bekommen.`, Ws: [40, 48, 60, 72, 80, 90, 120], items: ['für ein Videospiel', 'für Kleidung', 'für ein Konzertticket', 'für einen Ausflug', 'für Bücher'] },
+  ];
+  function genTextAusgeben(L) {
+    for (;;) {
+      const [name, pr] = pick(NAMES), c = pick(SPEND), W = pick(c.Ws), items = shuffle(c.items);
+      const dat = pr === 'sie' ? 'ihr' : 'ihm';
+      if (L === 3) { // „vom Rest“
+        const a = fracFrom(EASY), b = fracFrom(EASY);
+        if (W % a.d) continue;
+        const s1 = W / a.d * a.n, rest1 = W - s1;
+        if (rest1 <= 0 || rest1 % b.d) continue;
+        const s2 = rest1 / b.d * b.n, rest2 = rest1 - s2;
+        if (rest2 <= 0) continue;
+        const left = new Fr(rest2, W).red();
+        const text = `${c.head(name, W)} ${cap(pr)} gibt ${Fs(a)} davon ${items[0]} aus. Vom Rest gibt ${pr} ${Fs(b)} ${items[1]} aus.`;
+        const qs = [
+          { q: `Wie viel Euro gibt ${name} ${items[0]} aus?`, a: intAns(s1, '€') },
+          { q: `Wie viel Euro gibt ${name} ${items[1]} aus?`, a: intAns(s2, '€', W % b.d === 0 && W / b.d * b.n !== s2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>vom Rest</b>, nicht vom ganzen Geld!` }] : []) },
+          { q: `Wie viel Geld bleibt ${dat}?`, a: intAns(rest2, '€') },
+        ];
+        if (chance(0.5)) qs.push({ q: `Welcher Bruchteil des ganzen Geldes bleibt ${dat}?`, a: fracAns(left, [{ v: new Fr(rest2), msg: FRAC_NOT_COUNT }, { v: new Fr(1).sub(b), msg: 'Das ist der Bruchteil vom <b>Rest</b> – gefragt ist der Bruchteil vom <b>ganzen</b> Geld.' }]) });
+        const steps = [
+          { note: `${cap(items[0])}`, tex: `${partOf(W, a)} = ${s1}` },
+          { note: 'Was danach übrig ist', tex: `${W} - ${s1} = ${rest1}` },
+          { note: `${cap(items[1])} – Achtung: vom Rest, nicht von ${W} €!`, tex: `${partOf(rest1, b)} = ${s2}` },
+          { note: 'Was am Ende bleibt', tex: `${rest1} - ${s2} = ${rest2}` },
+          ...(qs.length > 3 ? [{ note: 'Bruchteil vom ganzen Geld', tex: `${F(rest2, W)}${gcd(rest2, W) > 1 ? ' = ' + F(left.n, left.d) : ''}` }] : []),
+        ];
+        return multiTask(text, qs, steps, `${name} gibt ${s1} € ${items[0]} und ${s2} € ${items[1]} aus. Es bleiben ${dat} ${rest2} €.`);
+      }
+      const k = L === 1 ? 1 : 2;
+      const r = splitFracs(k, W, L); if (!r) continue;
+      const sp = r.fs.map(f => W / f.d * f.n), left = W - sp.reduce((a, b) => a + b, 0);
+      const text = `${c.head(name, W)} ${cap(pr)} gibt ${r.fs.map((f, i) => `${Fs(f)} davon ${items[i]}`).join(' und ')} aus.`;
+      const qs = r.fs.map((f, i) => ({ q: `Wie viel Euro gibt ${name} ${items[i]} aus?`, a: intAns(sp[i], '€', [{ v: f.n, msg: COUNT_NOT_FRAC }]) }));
+      const ask = L === 1 ? pick(['anzahl', 'anzahl', 'beides']) : pick(['beides', 'beides', 'anzahl', 'bruchteil']);
+      if (ask !== 'bruchteil') qs.push({ q: `Wie viel Geld bleibt ${dat}?`, a: intAns(left, '€') });
+      if (ask !== 'anzahl') qs.push({ q: `Welcher Bruchteil des Geldes bleibt ${dat}?`, a: fracAns(r.rest, [{ v: new Fr(left), msg: FRAC_NOT_COUNT }, ...r.fs.map(f => ({ v: f, msg: 'Das ist der Bruchteil, den ' + pr + ' ausgibt – gefragt ist, was <b>bleibt</b>.' }))]) });
+      const S = restSolve(r.fs);
+      const steps = [
+        { note: 'Ausgaben: durch den Nenner dividieren, mit dem Zähler multiplizieren', tex: r.fs.map((f, i) => `${partOf(W, f)} = ${sp[i]}`).join(' \\qquad ') },
+        { note: 'Was bleibt', tex: `${W} - ${sp.join(' - ')} = ${left}` },
+        ...(ask !== 'anzahl' ? [{ note: 'Bruchteil, der bleibt: das Ganze (1) minus alle Bruchteile', tex: S.tex }, { note: `Probe: $${F(left, W)} = ${F(r.rest.n, r.rest.d)}$` }] : []),
+      ];
+      return multiTask(text, qs, steps, `${name} gibt ${r.fs.map((f, i) => `${sp[i]} € ${items[i]}`).join(' und ')} aus. Es bleiben ${dat} ${left} €.`);
+    }
+  }
+
+  const DAVON = [
+    { Ws: [24, 28, 30, 32], a: W => `Die 2b hat ${W} Kinder.`, g1: 'der Klasse fahren auf Skikurs', g2: 'davon leihen sich Ski aus', q2: 'leihen sich Ski aus', whole: 'der ganzen Klasse', who: 'Kinder' },
+    { Ws: [60, 120, 180, 240], a: W => `Bei einem Schulfest werden ${W} Waffeln verkauft.`, g1: 'davon sind mit Schokolade', g2: 'der Schokowaffeln haben zusätzlich Streusel', q2: 'haben Schokolade und Streusel', whole: 'aller Waffeln', who: 'Waffeln' },
+    { Ws: [120, 180, 240, 360], a: W => `Ein Kino hat ${W} Plätze.`, g1: 'der Plätze sind am Samstag besetzt', g2: 'davon sind Kinder', q2: 'sind Kinder', whole: 'aller Plätze', who: 'Besucher:innen', q2who: 'Besucher:innen' },
+  ];
+  function genTextDavon(L) {
+    for (;;) {
+      const c = pick(DAVON), W = pick(c.Ws);
+      const a = fracFrom(L === 1 ? EASY : MORE), b = fracFrom(EASY);
+      if (a.eq(b) || a.n === a.d || W % a.d) continue;
+      const g1 = W / a.d * a.n;
+      if (g1 % b.d) continue;
+      const g2 = g1 / b.d * b.n, ab = a.mul(b);
+      const text = `${c.a(W)} ${Fs(a)} ${c.g1}. ${Fs(b)} ${c.g2}.`;
+      const qs = [
+        { q: `Wie viele ${c.q2who || c.who} ${c.q2}?`, a: intAns(g2, c.who, W % b.d === 0 && W / b.d * b.n !== g2 ? [{ v: W / b.d * b.n, msg: `Achtung: ${Fs(b)} <b>davon</b> – also vom Teil, nicht von allen ${W}!` }] : []) },
+        { q: `Welcher Bruchteil ${c.whole} ist das?`, a: fracAns(ab, [{ v: b, msg: `Das ist der Bruchteil vom Teil – gefragt ist der Bruchteil ${c.whole}.` }, { v: new Fr(g2), msg: FRAC_NOT_COUNT }]) },
+      ];
+      const S = solve({ op: '*', l: { v: b }, r: { v: a } });
+      const steps = [
+        { note: 'Zuerst der erste Teil', tex: `${partOf(W, a)} = ${g1}` },
+        { note: '„davon“: vom ersten Teil', tex: `${partOf(g1, b)} = ${g2}` },
+        { note: `Bruchteil ${c.whole}: ${'„'}davon“ heißt „mal“`, tex: S.tex },
+        { note: `Probe: $${F(g2, W)} = ${F(ab.n, ab.d)}$` },
+      ];
+      return multiTask(text, qs, steps, `${g2} ${c.q2who || c.who} ${c.q2}. Das ist $${F(ab.n, ab.d)}$ ${c.whole}.`);
+    }
+  }
+  function genText(L, sub) {
+    return sub === 'ausgeben' ? genTextAusgeben(L) : sub === 'davon' ? genTextDavon(L) : genTextAufteilen(L);
+  }
+
   // Themen mit ihren Aufgabenarten (subs). Gewicht = wie oft die Art im Mix/bei allen Häkchen vorkommt.
   const TOPICS = [
     { id: 'kuerzen', name: 'Kürzen & Erweitern', gen: genKuerzen, subs: [
@@ -630,6 +800,8 @@
       { id: 'kehrwert', name: 'Kehrwert' }, { id: 'bruchDurchZahl', name: 'Bruch : Zahl' },
       { id: 'zahlDurchBruch', name: 'Zahl : Bruch' }, { id: 'bruchDurchBruch', name: 'Bruch : Bruch', w: 2 }] },
     { id: 'klapustri', name: 'Vorrangregel (KlaPuStri)', gen: genKlapustri, subs: [] },
+    { id: 'text', name: 'Textaufgaben', gen: genText, subs: [
+      { id: 'aufteilen', name: 'Aufteilen (Rest)', w: 2 }, { id: 'ausgeben', name: 'Geld ausgeben', w: 2 }, { id: 'davon', name: 'Bruchteil „davon“' }] },
   ];
 
   function pickWeighted(list) {
@@ -727,6 +899,13 @@
     if (a.kind === 'cmp') {
       if (input.v === a.v) return res('correct');
       return res('wrong', trapMsg(task, input.v) || 'Leider nicht. Tipp: Bring die Brüche auf einen gemeinsamen Nenner.');
+    }
+    if (a.kind === 'multi') {
+      const parts = a.parts.map((p, i) => check({ answer: p, traps: p.traps }, (input.parts || [])[i] || {}));
+      if (parts.every(r => r.status === 'invalid')) return res('invalid', 'Bitte gib zuerst deine Antworten ein.');
+      const ok = parts.filter(r => r.status === 'correct').length;
+      const status = ok === parts.length ? 'correct' : 'wrong';
+      return Object.assign(res(status, status === 'correct' ? '' : `${ok} von ${parts.length} Antworten stimmen schon.`), { parts });
     }
     if (a.kind === 'order') {
       const v = input.v || [];

@@ -61,6 +61,17 @@
   input.num:focus { outline: none; border-color: var(--accent); }
   input.num.done { border-style: dashed; color: var(--muted); }
   .tipbtn { padding: 0 4px; font-size: inherit; color: inherit; }
+  .answer.multi { display: block; }
+  .mq { border-top: 1px solid var(--line); padding: 12px 0 8px; }
+  .mq:first-child { border-top: 0; padding-top: 0; }
+  .mq-q { font-size: 1rem; }
+  .mq-a { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .mq .mark { font-weight: 700; font-size: 1.2rem; min-width: 1em; }
+  .mq.ok .mark { color: var(--ok); }
+  .mq.bad .mark { color: var(--warn); }
+  .mq.ok input.num { border-color: var(--ok); }
+  .mq-fb { font-size: .9rem; color: var(--warn); margin-top: 4px; }
+  .mq-fb:empty { display: none; }
   .reduce-step { display: inline-flex; align-items: center; gap: 12px; }
   input.wide { width: 8em; }
   .frac { display: inline-flex; align-items: center; gap: 8px; }
@@ -315,6 +326,7 @@
   }
   function renderAnswer(focus) {
     const a = task.answer, box = $('answer');
+    box.className = 'answer' + (a.kind === 'multi' ? ' multi' : '');
     if (a.kind === 'frac' || a.kind === 'fracExact') {
       const showWhole = a.kind === 'frac' && a.form === 'mixed';
       box.innerHTML = `<span class="eq">=</span><span class="frac">` +
@@ -327,6 +339,13 @@
     } else if (a.kind === 'cmp') {
       box.innerHTML = `<div class="cmpbtns">${['<', '=', '>'].map(c => `<button data-c="${c}" aria-label="${c === '<' ? 'kleiner' : c === '>' ? 'größer' : 'gleich'}">${c}</button>`).join('')}</div>`;
       box.querySelectorAll('button').forEach(b => b.onclick = () => submit({ v: b.dataset.c }));
+    } else if (a.kind === 'multi') {
+      // Mehrere Teilfragen (Textaufgaben): jede mit eigenem Eingabefeld
+      box.innerHTML = a.parts.map((p, i) => `<div class="mq" id="mq${i}"><div class="mq-q">${rich(p.label)}</div><div class="mq-a">` +
+        (p.kind === 'frac'
+          ? `<span class="frac"><span class="stack">${numInput('p' + i + 'n', 'Zähler', '', 'next')}<span class="bar"></span>${numInput('p' + i + 'd', 'Nenner', '', 'next')}</span></span>`
+          : `${numInput('p' + i, 'Antwort', 'wide', 'next')}<span class="unit">${esc(p.unit || '')}</span>`) +
+        `<span class="mark"></span></div><div class="mq-fb"></div></div>`).join('');
     } else if (a.kind === 'order') {
       box.innerHTML = `<div class="chain" id="chain"></div><div class="orderpool" id="pool"></div><button class="btn link" id="resetOrder">zurücksetzen</button>`;
       a.items.forEach((f, i) => {
@@ -383,6 +402,7 @@
   function readInput() {
     const v = id => { const el = $(id); return el ? el.value : ''; };
     const a = task.answer;
+    if (task.answer.kind === 'multi') return { parts: task.answer.parts.map((p, i) => p.kind === 'frac' ? { n: v('p' + i + 'n'), d: v('p' + i + 'd') } : { v: v('p' + i) }) };
     if (groups > 1) return { n: v('n' + groups), d: v('d' + groups) }; // zählt die letzte Kürz-Stufe
     if (a.kind === 'frac' || a.kind === 'fracExact') return { w: v('w'), n: v('n'), d: v('d') };
     if (a.kind === 'order') return { v: order.slice() };
@@ -400,6 +420,25 @@
     const r = Bruch.check(task, input);
     const fb = $('feedback');
     fb.className = 'feedback ' + r.status;
+    if (task.answer.kind === 'multi' && r.parts) {
+      // jede Teilfrage einzeln markieren; richtige werden gesperrt
+      r.parts.forEach((pr, i) => {
+        const row = $('mq' + i), mark = row.querySelector('.mark'), pfb = row.querySelector('.mq-fb');
+        row.classList.remove('ok', 'bad');
+        if (pr.status === 'correct') { row.classList.add('ok'); mark.textContent = '✓'; pfb.innerHTML = ''; row.querySelectorAll('input').forEach(x => { x.readOnly = true; }); }
+        else if (pr.status === 'invalid') { mark.textContent = ''; pfb.innerHTML = ''; }
+        else { row.classList.add('bad'); mark.textContent = '!'; pfb.innerHTML = rich(pr.msg); }
+      });
+      if (r.status !== 'correct') {
+        tries++; session.streak = 0;
+        fb.className = 'feedback wrong';
+        fb.innerHTML = `<strong>Noch nicht ganz.</strong>${r.msg} Schau dir die markierten Antworten noch einmal an.`;
+        const firstBad = document.querySelector('.mq.bad input:not([readonly])');
+        if (firstBad) firstBad.focus({ preventScroll: true });
+        renderStats();
+        return;
+      }
+    }
     if (r.code === 'notReduced' && task.answer.form !== 'mixed') {
       fb.className = 'feedback almost';
       reduceTip = r.tip;

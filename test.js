@@ -35,13 +35,14 @@ function correctInput(task) {
   }
   if (a.kind === 'fracExact') return { n: String(a.n), d: String(a.d) };
   if (a.kind === 'int') return { v: String(a.v) };
+  if (a.kind === 'multi') return { parts: a.parts.map(p => correctInput({ answer: p })) };
   if (a.kind === 'dec') return { v: B.toDec(a.v).str };
   return { v: a.v };
 }
 
 let n = 0, errors = 0;
 const fail = (task, msg) => { errors++; if (errors < 20) console.log('FEHLER', task.topic, task.level, msg, '\n  ', task.prompt); };
-const stats = {}, big = {};
+const stats = {}, big = {}, texts = {};
 for (const topic of B.TOPICS) {
   for (const L of [1, 2, 3]) {
     for (let s = 0; s < 3000; s++) {
@@ -82,12 +83,38 @@ for (const topic of B.TOPICS) {
       if (k) { const [p, q] = R(BigInt(k[1]), BigInt(k[2])); if (BigInt(task.answer.v.n) !== p || BigInt(task.answer.v.d) !== q) fail(task, 'Kürzen falsch'); }
       const d = /^Schreibe als Dezimalzahl: \$\\frac\{(\d+)\}\{(\d+)\}\$$/.exec(task.prompt);
       if (d) { const dec = B.toDec(task.answer.v).str; if (Math.abs(parseFloat(dec.replace(',', '.')) - (+d[1]) / (+d[2])) > 1e-9) fail(task, 'Dezimal falsch'); }
+      // Textaufgaben: unabhängig aus dem Angabetext nachrechnen
+      if (task.topic === 'text') {
+        const W = +task.prompt.replace(/\$[^$]*\$/g, '').match(/(?<![\w])\d+(?![\w])/)[0];
+        const fr = [...task.prompt.matchAll(/\\frac\{(\d+)\}\{(\d+)\}/g)].map(m => [BigInt(m[1]), BigInt(m[2])]);
+        const P = task.answer.parts, ints = P.filter(p => p.kind === 'int').map(p => p.v), fracs = P.filter(p => p.kind === 'frac').map(p => [BigInt(p.v.n), BigInt(p.v.d)]);
+        const ofW = (w, f) => { const x = BigInt(w) * f[0]; if (x % f[1]) fail(task, 'geht nicht glatt auf'); return Number(x / f[1]); };
+        if (!ints.every(v => Number.isInteger(v) && v > 0)) fail(task, 'Anzahl nicht positiv-ganzzahlig');
+        if (task.sub === 'aufteilen' || (task.sub === 'ausgeben' && !/Vom Rest/.test(task.prompt))) {
+          const counts = fr.map(f => ofW(W, f)), rest = W - counts.reduce((x, y) => x + y, 0);
+          let one = R(1n); fr.forEach(f => { one = op(one, '-', f); });
+          if (rest <= 0) fail(task, 'Rest nicht positiv');
+          counts.forEach((c, i) => { if (ints[i] !== c) fail(task, `Teil ${i} falsch: ${ints[i]} statt ${c}`); });
+          if (ints.length > fr.length && ints[fr.length] !== rest) fail(task, 'Rest falsch');
+          fracs.forEach(f => { if (f[0] !== one[0] || f[1] !== one[1]) fail(task, 'Rest-Bruchteil falsch'); });
+        } else if (task.sub === 'ausgeben') {
+          const s1 = ofW(W, fr[0]), r1 = W - s1, s2 = ofW(r1, fr[1]), r2 = r1 - s2;
+          if (ints[0] !== s1 || ints[1] !== s2 || ints[2] !== r2 || r2 <= 0) fail(task, 'vom Rest falsch');
+          fracs.forEach(f => { const g = R(BigInt(r2), BigInt(W)); if (f[0] !== g[0] || f[1] !== g[1]) fail(task, 'Bruchteil vom Ganzen falsch'); });
+        } else {
+          const g1 = ofW(W, fr[0]), g2 = ofW(g1, fr[1]), ab = op(fr[1], '*', fr[0]);
+          if (ints[0] !== g2) fail(task, 'davon falsch');
+          if (fracs[0][0] !== ab[0] || fracs[0][1] !== ab[1]) fail(task, 'davon-Bruchteil falsch');
+        }
+        texts[task.sub] = (texts[task.sub] || 0) + 1;
+      }
       const key = topic.id + L;
       stats[key] = stats[key] || new Set(); stats[key].add(task.prompt);
     }
   }
 }
 console.log(`${n} Aufgaben geprüft, ${errors} Fehler`);
+console.log('Textaufgaben nachgerechnet:', JSON.stringify(texts));
 console.log('Rechenaufgaben – Anteil mit Kreuzkürzen / Zahlen > 99 / größte Zahl / Ø Zeilen:');
 for (const [k, b] of Object.entries(big)) console.log(`  ${k.padEnd(12)} ${(100 * b.cancel / b.n).toFixed(0).padStart(3)} %   ${(100 * b.over99 / b.n).toFixed(1).padStart(5)} %   ${String(b.max).padStart(4)}   ${(b.lines / b.n).toFixed(1)}`);
 console.log('verschiedene Angaben je Thema/Stufe (von 3000):', Object.entries(stats).map(([k, v]) => k + ':' + v.size).join('  '));
